@@ -1,0 +1,6 @@
+[
+  {"text": "Подтверждаю", "expect": "exact_yes"},
+  {"text": "наверное буду, если успею с работы", "expect": "amber_risk"},
+  {"text": "Перенесите, пожалуйста", "expect": "reschedule"},
+  {"text": "Не смогу прийти", "expect": "cancel"}
+]

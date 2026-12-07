@@ -1,0 +1,97 @@
+# Контроль подтверждения слотов стоматологии: n8n + faster-whisper + Ollama + PostgreSQL + Cloudflare Tunnel
+# (эпизод 75, пример, шаблон без боевого прогона на живом сервере).
+# Медицинские данные: свой сервер, закрытые копии, согласие пациента проверьте с юристом.
+# Теги образов закрепите после первого успешного запуска и обновляйте вовремя.
+name: dental-slot-guard
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  whisper:
+    build:
+      context: .
+      dockerfile: whisper.Dockerfile
+    restart: unless-stopped
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL}
+      MAX_SECONDS: "60"
+      MAX_BYTES: "2097152"
+    mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - whisper_models:/models
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      whisper:
+        condition: service_started
+      ollama:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_HOST: ${HOST}
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://${HOST}/
+      NODE_FUNCTION_ALLOW_BUILTIN: "crypto"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+      ADMIN_CHAT_ID: ${ADMIN_CHAT_ID}
+      OLLAMA_MODEL: ${OLLAMA_MODEL}
+      STERILIZATION_BUFFER_MIN: ${STERILIZATION_BUFFER_MIN:-30}
+      GENERIC_TIMEZONE: ${TZ}
+      TZ: ${TZ}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./core.py:/data/core.py:ro
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on:
+      - n8n
+    # Условия бесплатного Cloudflare Tunnel проверяйте на сайте Cloudflare.
+    # Редактор n8n закройте Cloudflare Access; путь вебхука оставьте доступным.
+
+volumes:
+  pg_data:
+  n8n_data:
+  ollama_data:
+  whisper_models:

@@ -1,0 +1,133 @@
+{
+  "name": "Контроль слотов стоматологии (эп. 75, пример, каркас)",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Вебхук Telegram",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dental-slot-bot",
+        "options": {}
+      }
+    },
+    {
+      "id": "2",
+      "name": "Напоминание за сутки",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 220],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 1 }]
+        }
+      }
+    },
+    {
+      "id": "3",
+      "name": "Выбрать визиты к напоминанию",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [240, 220],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, patient_name, telegram_chat_id, starts_at, duration_min, chair_id FROM appointments WHERE status = 'booked' AND reminded_at IS NULL AND starts_at BETWEEN now() AND now() + interval '25 hours' LIMIT 50",
+        "options": {}
+      }
+    },
+    {
+      "id": "4",
+      "name": "Кнопки подтвердить или перенести",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [480, 220],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $json.telegram_chat_id }}",
+        "text": "Напоминание о визите. Подтвердите или перенесите (пример).",
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "5",
+      "name": "Классифицировать ответ",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0],
+      "parameters": {
+        "jsCode": "// Каркас: подставьте вызов core.classify_reply через Execute Command или HTTP к своему сервису.\n// Идентификаторы подключений пустые. Шаблон без боевого прогона.\nreturn [{ json: { status: 'unknown', flag: null, note: 'подключите core.py' } }];"
+      }
+    },
+    {
+      "id": "6",
+      "name": "Янтарный флаг в базу",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [480, 0],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE appointments SET status = 'amber_risk', flag = 'amber' WHERE id = 0 RETURNING id",
+        "options": {}
+      }
+    },
+    {
+      "id": "7",
+      "name": "Лист ожидания",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [720, 220],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, patient_name, need_min, chair_id, chair_any FROM waitlist WHERE status = 'waiting' ORDER BY created_at LIMIT 20",
+        "options": {}
+      }
+    },
+    {
+      "id": "8",
+      "name": "Буфер стерилизации",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 0],
+      "parameters": {
+        "jsCode": "// Каркас: вызовите core.decide_chain_fill. При action=ask_admin — кнопка администратору.\nreturn [{ json: { action: 'ask_admin', flag: 'amber', note: 'подключите core.py' } }];"
+      }
+    },
+    {
+      "id": "9",
+      "name": "Сигнал администратору",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [960, 0],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.ADMIN_CHAT_ID }}",
+        "text": "Риск неявки или конфликт буфера стерилизации (пример). Нужна кнопка решения.",
+        "additionalFields": {}
+      }
+    }
+  ],
+  "connections": {
+    "Напоминание за сутки": {
+      "main": [[{ "node": "Выбрать визиты к напоминанию", "type": "main", "index": 0 }]]
+    },
+    "Выбрать визиты к напоминанию": {
+      "main": [[{ "node": "Кнопки подтвердить или перенести", "type": "main", "index": 0 }]]
+    },
+    "Вебхук Telegram": {
+      "main": [[{ "node": "Классифицировать ответ", "type": "main", "index": 0 }]]
+    },
+    "Классифицировать ответ": {
+      "main": [[{ "node": "Янтарный флаг в базу", "type": "main", "index": 0 }]]
+    },
+    "Буфер стерилизации": {
+      "main": [[{ "node": "Сигнал администратору", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
